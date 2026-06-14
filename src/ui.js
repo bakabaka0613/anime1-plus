@@ -551,6 +551,14 @@ export function renderCoverPicker(mountEl, ranked, parsed, onPick, { align } = {
   });
 }
 
+// 站方主題（Basic Shop）的文章特色圖片容器 .entry-image：anime1 文章多半沒設特色圖 → 容器空著卻仍佔位
+// （標題上方一段空白）。只隱藏「內部沒有 <img>」的空容器（用元素存在判斷，站方 lazy-load 也不誤殺）。
+export function hideEmptyEntryImages() {
+  document.querySelectorAll('.entry-image').forEach((el) => {
+    if (!el.querySelector('img')) el.style.display = 'none';
+  });
+}
+
 // ---- 分類頁：標記每集已看狀態，並建立集數清單存入 meta ----
 export function markCategoryEpisodes(animeKey) {
   injectStyles();

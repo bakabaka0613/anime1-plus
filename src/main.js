@@ -23,6 +23,7 @@ import {
   collapseToSinglePlayer,
   enhanceEpisodeNav,
   injectProjectLinks,
+  hideEmptyEntryImages,
   toast,
 } from './ui.js';
 import { exportAll, importAll, getSettings, setSettings, getSyncConfig, setSyncConfig, clearAnime, clearCover, clearCovers, clearWatch, clearSettings, clearAll, migrateStored } from './store.js';
@@ -37,6 +38,7 @@ function initCategoryPage() {
   currentAnimeKey = animeKey;
   const year = yearFromText(path);
   const firstAnchor = markCategoryEpisodes(animeKey);
+  hideEmptyEntryImages(); // 站方空的特色圖容器佔位 → 隱藏
 
   const h1 = getContentH1();
   const mountEl = h1 || firstAnchor;
@@ -66,6 +68,7 @@ function initEpisodePageRoute() {
   const year = cat ? cat.year : null;
 
   initEpisodePage({ animeKey, ep: parsed.ep, title: parsed.raw });
+  hideEmptyEntryImages(); // 站方空的特色圖容器佔位（標題上方空白）→ 隱藏
   // 封面卡掛在兩欄容器（#primary/.content-area）之前 → 橫跨整寬，與分類頁版面一致（搜尋框落到卡片下方）；
   // 退回 titleEl（舊行為：只佔左欄）僅在拿不到欄容器時。entry-title（含集數）仍留在左欄、不隱藏。
   if (cat && titleEl) {
