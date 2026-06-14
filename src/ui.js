@@ -124,6 +124,8 @@ body.a1p-grid-on .a1p-rating-badge{display:block;position:absolute;right:6px;bot
   box-shadow:0 1px 3px rgba(0,0,0,.36)}
 .a1p-cover-tag.meta{font-weight:600;color:#fff;border-color:rgba(196,214,255,.85);
   background:linear-gradient(135deg,#4f6ee0,#8a4fd6)}
+/* 疊層的狀態訊息（載入中／查無標籤）：低調置中文字，非 chip 樣式 */
+.a1p-cover-tags-msg{font-size:13px;color:#cdd2da;padding:4px 10px;text-align:center}
 /* 動畫資訊卡內平鋪的 TAG 列（chip 樣式重用 .a1p-cover-tag，但較小）。
    截斷成最多兩排：chip 高 ~21.4px（font 11×1.4 + padding 4 + border 2），兩排+1 gap(5px)≈48px；
    第三排起頭已超過 max-height → overflow:hidden 整排裁掉，不留半截。 */
@@ -415,8 +417,10 @@ export function renderCoverCard(mountEl, data, { onChange, align } = {}) {
 //   桌機：右鍵叫出、滑鼠移開即消失。
 //   手機：長按（~480ms）叫出、點任意處關閉（沿用專案 pointerdown＋計時器長按慣例，見 mountTrackingPanel）。
 // parentEl 須為 position:relative 的容器（如 .a1p-poster-wrap）。getData() 在叫出當下回最新封面資料
-// （tags/metaTags），故背景補抓/升級後的新 tag 也讀得到。無 tag → 不攔截、照常顯示瀏覽器選單。
-export function attachCoverTagsOverlay(parentEl, getData) {
+// （tags/metaTags），故背景補抓/升級後的新 tag 也讀得到。
+// onFetchTags（選填，async）：快取尚無 tag 時即時補抓 → 不再落回原生選單，改顯示「載入標籤中…」→ 抓到就顯示、
+// 仍無則「查無標籤」。未提供且無快取 tag → 維持舊行為（不攔截、照常原生選單）。
+export function attachCoverTagsOverlay(parentEl, getData, onFetchTags) {
   if (!parentEl || parentEl._a1pTagsBound) return;
   parentEl._a1pTagsBound = true;
   let overlay = null;
@@ -462,19 +466,39 @@ export function attachCoverTagsOverlay(parentEl, getData) {
     };
     document.addEventListener('click', docCloser, true);
   };
-  const show = () => {
-    const { meta, tags } = tagsOf();
-    if (!meta.length && !tags.length) return false;
+  const hasFetch = typeof onFetchTags === 'function';
+  const chipsHtml = (meta, tags) =>
+    [
+      ...meta.map((t) => `<span class="a1p-cover-tag meta">${escapeHtml(t)}</span>`),
+      ...tags.map((t) => `<span class="a1p-cover-tag">${escapeHtml(t)}</span>`),
+    ].join('');
+  const msgHtml = (text) => `<span class="a1p-cover-tags-msg">${escapeHtml(text)}</span>`;
+  const renderOverlay = (innerHtml) => {
     removeNow(); // 清場（含淡出中的殘留），不淡出，立刻換新
     const sel = window.getSelection && window.getSelection(); // 長按常會順手選取附近文字 → 清掉
     if (sel && sel.removeAllRanges) sel.removeAllRanges();
     overlay = document.createElement('div');
     overlay.className = 'a1p-cover-tags';
-    overlay.innerHTML = `<div class="a1p-cover-tags-inner">${[
-      ...meta.map((t) => `<span class="a1p-cover-tag meta">${escapeHtml(t)}</span>`),
-      ...tags.map((t) => `<span class="a1p-cover-tag">${escapeHtml(t)}</span>`),
-    ].join('')}</div>`;
+    overlay.innerHTML = `<div class="a1p-cover-tags-inner">${innerHtml}</div>`;
     parentEl.appendChild(overlay); // 疊在封面上（z-index 高）→ 蓋住圖、點擊不會誤觸原本的點封面導航
+  };
+  const show = async () => {
+    const { meta, tags } = tagsOf();
+    if (meta.length || tags.length) {
+      renderOverlay(chipsHtml(meta, tags));
+      return true;
+    }
+    if (!hasFetch) return false; // 無快取 tag 又無補抓手段 → 不攔截，照常原生選單
+    renderOverlay(msgHtml('載入標籤中…')); // 即時補抓：先給載入回饋，取代落回原生選單
+    try {
+      await onFetchTags();
+    } catch (e) {
+      /* 失敗 → 下面以「查無標籤」呈現 */
+    }
+    if (!overlay) return true; // 補抓期間使用者已關閉（mouseleave/點擊）→ 不再彈回
+    const after = tagsOf();
+    renderOverlay(after.meta.length || after.tags.length ? chipsHtml(after.meta, after.tags) : msgHtml('查無標籤'));
+    if (lastType === 'touch') armTapAnywhere(); // 重建疊層會 disarm → touch 需重新布署「點任意處關閉」
     return true;
   };
 
@@ -485,7 +509,7 @@ export function attachCoverTagsOverlay(parentEl, getData) {
   parentEl.addEventListener('mouseleave', hide);
   parentEl.addEventListener('contextmenu', (e) => {
     const { meta, tags } = tagsOf();
-    if (!meta.length && !tags.length) return; // 無 tag → 照常顯示原生選單
+    if (!meta.length && !tags.length && !hasFetch) return; // 無 tag 又無補抓手段 → 照常原生選單
     e.preventDefault(); // 抑制原生選單（桌機右鍵 / 手機長按的圖片選單）
     if (lastType !== 'touch') show(); // 觸控長按交給計時器，避免與 contextmenu 雙觸發
   });

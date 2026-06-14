@@ -11,7 +11,7 @@ import {
   onCoverUpgradeEvent,
   setRecheckHint,
 } from './store.js';
-import { lookupCover, toCoverData, enqueueRecheck, enqueueMetaBackfill } from './cover.js';
+import { lookupCover, toCoverData, enqueueRecheck, enqueueMetaBackfill, ensureCoverMeta } from './cover.js';
 import {
   parseLatestEp,
   pendingNewEpisodes,
@@ -250,7 +250,8 @@ export function initListPage() {
     wrap.className = 'a1p-poster-wrap';
     wrap.appendChild(img);
     nameTd.insertBefore(wrap, nameTd.firstChild);
-    attachCoverTagsOverlay(wrap, () => getCover(ref.key)); // 右鍵封面 → 疊出 TAG（讀當下最新快取）
+    // 右鍵封面 → 疊出 TAG（讀當下最新快取）；快取尚無 tag 時即時補抓（onFetchTags），不再落回原生選單。
+    attachCoverTagsOverlay(wrap, () => getCover(ref.key), () => ensureCoverMeta(ref.key));
 
     const cached = getCover(ref.key);
     if (cached && cached.cover) {

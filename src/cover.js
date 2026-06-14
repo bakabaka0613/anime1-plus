@@ -263,6 +263,25 @@ export function enqueueMetaBackfill(catId) {
   }, catId);
 }
 
+/**
+ * On-demand 即時補抓 meta（使用者右鍵/長按封面要看 TAG，但快取尚無）：直接 await、不經佇列，回更新後的封面資料。
+ * 守門同 enqueueMetaBackfill（needsCoverMeta）：已有 date/tags 或近期試過配不到 → 原樣回，不重打。
+ */
+export async function ensureCoverMeta(catId) {
+  const fresh = getCover(catId);
+  if (!fresh) return null;
+  if (!needsCoverMeta(fresh, Date.now())) return fresh;
+  metaBackfillQueued.add(catId); // 與背景懶補去重：背景 job 執行時 needsCoverMeta 已 false → 跳過
+  const m = await getSubjectMeta(fresh.subjectId);
+  const latest = getCover(catId) || fresh; // 重讀（期間可能被別處更新）
+  const updated =
+    m && m.date
+      ? { ...latest, date: m.date, bucket: dateToBucket(m.date), ...buildCoverTags(m.tags, m.meta_tags) }
+      : { ...latest, metaTriedAt: Date.now() }; // 取不到 → 7 天內不重試
+  setCover(catId, updated);
+  return updated;
+}
+
 let resweepTimer = null; // 非持有分頁等待租約釋出的重掃計時器（避免堆疊多個）
 const RESWEEP_MS = 15000; // > 租約 TTL（12s）：持有者關閉/過期後，本分頁這時重試即可接手
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime1.me Plus
 // @namespace    https://github.com/bakabaka0613/anime1-plus
-// @version      0.6.69
+// @version      0.6.70
 // @description  Anime1.me 增強：自動封面圖、觀看記錄、續播、自動下一集、網頁全螢幕、快捷鍵
 // @author       bakabaka0613
 // @license      MIT
@@ -1016,6 +1016,8 @@ body.a1p-grid-on .a1p-rating-badge{display:block;position:absolute;right:6px;bot
   box-shadow:0 1px 3px rgba(0,0,0,.36)}
 .a1p-cover-tag.meta{font-weight:600;color:#fff;border-color:rgba(196,214,255,.85);
   background:linear-gradient(135deg,#4f6ee0,#8a4fd6)}
+/* 疊層的狀態訊息（載入中／查無標籤）：低調置中文字，非 chip 樣式 */
+.a1p-cover-tags-msg{font-size:13px;color:#cdd2da;padding:4px 10px;text-align:center}
 /* 動畫資訊卡內平鋪的 TAG 列（chip 樣式重用 .a1p-cover-tag，但較小）。
    截斷成最多兩排：chip 高 ~21.4px（font 11×1.4 + padding 4 + border 2），兩排+1 gap(5px)≈48px；
    第三排起頭已超過 max-height → overflow:hidden 整排裁掉，不留半截。 */
@@ -1279,7 +1281,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     alignFullWidthCard(card, align);
     card.querySelector(".a1p-change").onclick = () => onChange && onChange();
   }
-  function attachCoverTagsOverlay(parentEl, getData) {
+  function attachCoverTagsOverlay(parentEl, getData, onFetchTags) {
     if (!parentEl || parentEl._a1pTagsBound) return;
     parentEl._a1pTagsBound = true;
     let overlay = null;
@@ -1321,26 +1323,44 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
       };
       document.addEventListener("click", docCloser, true);
     };
-    const show = () => {
-      const { meta, tags } = tagsOf();
-      if (!meta.length && !tags.length) return false;
+    const hasFetch = typeof onFetchTags === "function";
+    const chipsHtml = (meta, tags) => [
+      ...meta.map((t) => `<span class="a1p-cover-tag meta">${escapeHtml(t)}</span>`),
+      ...tags.map((t) => `<span class="a1p-cover-tag">${escapeHtml(t)}</span>`)
+    ].join("");
+    const msgHtml = (text) => `<span class="a1p-cover-tags-msg">${escapeHtml(text)}</span>`;
+    const renderOverlay = (innerHtml) => {
       removeNow();
       const sel = window.getSelection && window.getSelection();
       if (sel && sel.removeAllRanges) sel.removeAllRanges();
       overlay = document.createElement("div");
       overlay.className = "a1p-cover-tags";
-      overlay.innerHTML = `<div class="a1p-cover-tags-inner">${[
-        ...meta.map((t) => `<span class="a1p-cover-tag meta">${escapeHtml(t)}</span>`),
-        ...tags.map((t) => `<span class="a1p-cover-tag">${escapeHtml(t)}</span>`)
-      ].join("")}</div>`;
+      overlay.innerHTML = `<div class="a1p-cover-tags-inner">${innerHtml}</div>`;
       parentEl.appendChild(overlay);
+    };
+    const show = async () => {
+      const { meta, tags } = tagsOf();
+      if (meta.length || tags.length) {
+        renderOverlay(chipsHtml(meta, tags));
+        return true;
+      }
+      if (!hasFetch) return false;
+      renderOverlay(msgHtml("載入標籤中…"));
+      try {
+        await onFetchTags();
+      } catch (e) {
+      }
+      if (!overlay) return true;
+      const after = tagsOf();
+      renderOverlay(after.meta.length || after.tags.length ? chipsHtml(after.meta, after.tags) : msgHtml("查無標籤"));
+      if (lastType === "touch") armTapAnywhere();
       return true;
     };
     parentEl.addEventListener("selectstart", (e) => e.preventDefault());
     parentEl.addEventListener("mouseleave", hide);
     parentEl.addEventListener("contextmenu", (e) => {
       const { meta, tags } = tagsOf();
-      if (!meta.length && !tags.length) return;
+      if (!meta.length && !tags.length && !hasFetch) return;
       e.preventDefault();
       if (lastType !== "touch") show();
     });
@@ -2615,6 +2635,17 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
       return true;
     }, catId);
   }
+  async function ensureCoverMeta(catId) {
+    const fresh = getCover(catId);
+    if (!fresh) return null;
+    if (!needsCoverMeta(fresh, Date.now())) return fresh;
+    metaBackfillQueued.add(catId);
+    const m = await getSubjectMeta(fresh.subjectId);
+    const latest = getCover(catId) || fresh;
+    const updated = m && m.date ? { ...latest, date: m.date, bucket: dateToBucket(m.date), ...buildCoverTags(m.tags, m.meta_tags) } : { ...latest, metaTriedAt: Date.now() };
+    setCover(catId, updated);
+    return updated;
+  }
   var resweepTimer = null;
   var RESWEEP_MS = 15e3;
   async function recheckTentativeCovers({ orderHint } = {}) {
@@ -2828,7 +2859,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
       wrap.className = "a1p-poster-wrap";
       wrap.appendChild(img);
       nameTd.insertBefore(wrap, nameTd.firstChild);
-      attachCoverTagsOverlay(wrap, () => getCover(ref.key));
+      attachCoverTagsOverlay(wrap, () => getCover(ref.key), () => ensureCoverMeta(ref.key));
       const cached = getCover(ref.key);
       if (cached && cached.cover) {
         img.src = cached.cover;
