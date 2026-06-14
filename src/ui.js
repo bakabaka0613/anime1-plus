@@ -367,7 +367,10 @@ function alignFullWidthCard(card, alignRefSel) {
   if (!card || !ref) return;
   const off = ref.getBoundingClientRect().left - card.getBoundingClientRect().left;
   if (off > 1) {
-    card.style.margin = `${off}px`;
+    // 左右＝off（對齊內容欄，等同分類頁 page-header 的水平 padding）。
+    // 上下＝off + 10：分類頁卡片除了 page-header 的等距 padding 外，還疊著 .a1p-card 自身的預設
+    // margin:10px 0；單集頁無 page-header，故縱向補回這 10px，上下留白才與分類頁一致。
+    card.style.margin = `${off + 10}px ${off}px`;
   }
 }
 
