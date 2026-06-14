@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime1.me Plus
 // @namespace    https://github.com/bakabaka0613/anime1-plus
-// @version      0.6.61
+// @version      0.6.62
 // @description  Anime1.me 增強：自動封面圖、觀看記錄、續播、自動下一集、網頁全螢幕、快捷鍵
 // @author       bakabaka0613
 // @license      MIT
@@ -906,11 +906,9 @@
     const css = `
 .a1p-card{display:flex;gap:12px;align-items:flex-start;margin:10px 0;padding:12px;
   background:#1b1b1f;border:1px solid #33343a;border-radius:10px;color:#e8e8ea;font-size:14px}
-/* 寬高用 !important：單集頁卡片掛在站方 #content 內容區內，站方對 img 的樣式（height:auto/max-width…）會滲入
-   蓋掉尺寸 → 封面縮小、卡片變矮（分類頁掛在 .page-header 內則不受影響）。!important 確保兩頁封面同尺寸、卡片同高。 */
-.a1p-card img{width:96px!important;height:136px!important;object-fit:cover;border-radius:6px;flex:none;background:#2a2a30}
+.a1p-card img{width:96px;height:136px;object-fit:cover;border-radius:6px;flex:none;background:#2a2a30}
 /* 電腦端（站方斷點 769px）封面放大 1.5 倍 */
-@media (min-width:769px){.a1p-card img{width:144px!important;height:204px!important}}
+@media (min-width:769px){.a1p-card img{width:144px;height:204px}}
 .a1p-card .a1p-meta{flex:1;min-width:0}
 .a1p-card .a1p-name{font-weight:700;font-size:16px;margin:0 0 4px}
 .a1p-card .a1p-sub{color:#9aa0a6;margin:0 0 6px;
