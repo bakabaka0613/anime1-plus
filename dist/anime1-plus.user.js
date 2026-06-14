@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime1.me Plus
 // @namespace    https://github.com/bakabaka0613/anime1-plus
-// @version      0.6.67
+// @version      0.6.68
 // @description  Anime1.me 增強：自動封面圖、觀看記錄、續播、自動下一集、網頁全螢幕、快捷鍵
 // @author       bakabaka0613
 // @license      MIT
@@ -904,10 +904,6 @@
     if (stylesInjected) return;
     stylesInjected = true;
     const css = `
-/* 單集頁：清掉站方文章標題（.entry-header / .entry-title）上方的預設間距，讓集數標題貼齊內容頂部 */
-body.a1p-episode-page .content-area article,
-body.a1p-episode-page .entry-header,
-body.a1p-episode-page .entry-title{margin-top:0!important;padding-top:0!important}
 .a1p-card{display:flex;gap:12px;align-items:flex-start;margin:0;padding:12px;
   background:#1b1b1f;border:1px solid #33343a;border-radius:10px;color:#e8e8ea;font-size:14px}
 .a1p-card img{width:96px;height:136px;object-fit:cover;border-radius:6px;flex:none;background:#2a2a30}
@@ -3499,10 +3495,8 @@ ${menu}`, "");
       document.body.classList.add("a1p-stick-footer");
     }
     if (type === "category") initCategoryPage();
-    else if (type === "episode") {
-      document.body.classList.add("a1p-episode-page");
-      initEpisodePageRoute();
-    } else if (type === "list") {
+    else if (type === "episode") initEpisodePageRoute();
+    else if (type === "list") {
       if (getSettings().listThumbs) initListPage();
     }
     registerMenu();

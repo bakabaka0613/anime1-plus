@@ -222,10 +222,7 @@ function main() {
     document.body.classList.add('a1p-stick-footer');
   }
   if (type === 'category') initCategoryPage();
-  else if (type === 'episode') {
-    document.body.classList.add('a1p-episode-page'); // 供 CSS 清掉單集頁標題上方間隙等微調
-    initEpisodePageRoute();
-  }
+  else if (type === 'episode') initEpisodePageRoute();
   else if (type === 'list') {
     if (getSettings().listThumbs) initListPage();
   }
