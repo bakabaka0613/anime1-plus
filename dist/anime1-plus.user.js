@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime1.me Plus
 // @namespace    https://github.com/bakabaka0613/anime1-plus
-// @version      0.6.63
+// @version      0.6.64
 // @description  Anime1.me 增強：自動封面圖、觀看記錄、續播、自動下一集、網頁全螢幕、快捷鍵
 // @author       bakabaka0613
 // @license      MIT
@@ -1245,12 +1245,6 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     const off = ref.getBoundingClientRect().left - card.getBoundingClientRect().left;
     if (off > 1) {
       card.style.margin = `${off}px`;
-    }
-    const img = card.querySelector("img");
-    if (img) {
-      const big = window.matchMedia("(min-width:769px)").matches;
-      img.style.setProperty("width", big ? "144px" : "96px", "important");
-      img.style.setProperty("height", big ? "204px" : "136px", "important");
     }
   }
   function renderCoverCard(mountEl, data, { onChange, align } = {}) {

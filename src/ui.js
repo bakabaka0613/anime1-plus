@@ -369,14 +369,6 @@ function alignFullWidthCard(card, alignRefSel) {
   if (off > 1) {
     card.style.margin = `${off}px`;
   }
-  // 單集頁卡掛在站方 #content 內，站方對 img 的樣式會壓掉封面高度（136 而非 204）→ 卡片矮 68px。
-  // 用 inline !important 強制尺寸（優先序最高、站方任何規則都壓不過），與分類頁 CSS 同尺寸 → 兩頁卡片同高。
-  const img = card.querySelector('img');
-  if (img) {
-    const big = window.matchMedia('(min-width:769px)').matches; // 與 CSS 的 1.5 倍斷點一致
-    img.style.setProperty('width', big ? '144px' : '96px', 'important');
-    img.style.setProperty('height', big ? '204px' : '136px', 'important');
-  }
 }
 
 export function renderCoverCard(mountEl, data, { onChange, align } = {}) {
