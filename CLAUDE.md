@@ -193,6 +193,12 @@ User-facing strings are Traditional Chinese; code/comments/commits are English.
   preventDefault + clear selection on show). Fade in/out (`a1p-tags-fade(out)`); on narrow cards tags wrap
   inside the chip (no horizontal scroll, styled thin vertical scrollbar). `getData()` is read at trigger
   time so backfilled/upgraded tags show. Wired per poster in `list.js` via `() => getCover(ref.key)`.
+  **On-demand fetch when the cache has no tags** (0.6.70, optional 3rd arg `onFetchTags`): instead of
+  falling back to the native menu, the overlay suppresses it, shows `載入標籤中…`, awaits `onFetchTags`
+  (`list.js` passes `() => ensureCoverMeta(ref.key)` → `cover.js`: immediate, non-queued `getSubjectMeta`
+  by the stored `subjectId`, `needsCoverMeta`-gated, deduped with the background backfill), then renders
+  the tags or `查無標籤` (`.a1p-cover-tags-msg`). `show()` is async; re-arm the touch tap-to-close after
+  the post-fetch re-render (re-render `disarm`s). No `subjectId`/recently-tried → `查無標籤`, no request.
 - **Anime-info cover card** (`renderCoverCard` in `ui.js`, the category/single-episode page card — distinct
   from the home overlay above): the same cached `data` (carries `tags`/`metaTags`/`bucket`) is rendered
   inline (0.6.51–0.6.55). Subtitle is the **JP original name only** (`data.name`) — the Simplified
@@ -203,7 +209,24 @@ User-facing strings are Traditional Chinese; code/comments/commits are English.
   `.a1p-cover-tag`/`.meta` but smaller: 11px) **clamped to 2 rows** via `max-height:48px;overflow:hidden`
   (chip `white-space:nowrap` so the row-height math holds; the home overlay chips keep wrapping). The cover
   `<img>` is **1.5×** on desktop (`@media (min-width:769px)`, the site's Basic Shop breakpoint:
-  96×136 → 144×204). All inputs are already in the cover cache — no extra request.
+  96×136 → 144×204; plain CSS, no `!important` — tried forcing it but reverted, the size diff was a
+  red herring). All inputs are already in the cover cache — no extra request.
+- **Cover card full-width on BOTH page types** (0.6.56–0.6.71): the category card mounts before
+  `.page-title` (archive header, above the two float columns) → full width naturally. The episode page has
+  no `.page-title`, so `main.js` mounts it before `#primary`/`.content-area` (the column wrapper) instead
+  of inside the article, and passes `align: '.entry-title'` to `resolveCover`. `alignFullWidthCard`
+  (`ui.js`, episode-only, threaded `resolveCover → renderCoverCard/renderCoverPicker` so `換一個`/re-render
+  keep it) measures the content column's left inset (`off = entry-title.left − card.left`) and sets
+  `card.style.margin = off` (uniform) so the card lines up with the title/player below **and** has the same
+  top/bottom breathing room as category. `.a1p-card` default `margin` is now `0` (was `10px 0`) — the
+  per-page spacing comes from page-header padding (category) / the `off` margin (episode); both match.
+  The episode title stays in the left column (not hidden). **Episode selector** (`.a1p-ep-selector`)
+  `margin` is `0 0 10px` (top dropped) so its box top aligns with the site search widget (both are the
+  first element in their column under the full-width card).
+- **Hide empty `.entry-image`** (`hideEmptyEntryImages` in `ui.js`): the Basic Shop theme's
+  featured-image container is empty on anime1 articles but reserves space above the title; hide only
+  containers with **no `<img>`** (element-presence check, lazy-load safe). Called on the **single-episode
+  page only** (`main.js`) — category was tried then reverted per user preference; function retained.
 
 ## TDD
 
