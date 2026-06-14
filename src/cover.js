@@ -131,7 +131,7 @@ export async function lookupCover({ animeKey, title, year, deep = false, buckets
  * 解析並顯示封面卡。已快取則直接顯示；否則搜尋匹配，低信心時讓使用者選。
  * @param {{ animeKey:string, title:string, year:number|null, mountEl:Element }} ctx
  */
-export async function resolveCover({ animeKey, title, year, mountEl }) {
+export async function resolveCover({ animeKey, title, year, mountEl, align }) {
   if (!mountEl) return;
   // anime1 年+季桶（animeKey 為 cat:NN，與 fetchLatestEpMap 同 key 空間）→ 相符候選獲小幅加分。
   const listMeta = (await fetchLatestEpMap())[animeKey];
@@ -141,11 +141,17 @@ export async function resolveCover({ animeKey, title, year, mountEl }) {
   const local = title; // anime1 原始繁體名（Bangumi 多為簡體，故另存顯示）
 
   const showPicker = (ranked) => {
-    renderCoverPicker(mountEl, ranked.slice(0, 6), parsed, (chosen) => {
-      const data = { ...toCoverData(chosen, true), local };
-      setCover(animeKey, data);
-      renderCoverCard(mountEl, data, { onChange: () => showPicker(ranked) });
-    });
+    renderCoverPicker(
+      mountEl,
+      ranked.slice(0, 6),
+      parsed,
+      (chosen) => {
+        const data = { ...toCoverData(chosen, true), local };
+        setCover(animeKey, data);
+        renderCoverCard(mountEl, data, { onChange: () => showPicker(ranked), align });
+      },
+      { align },
+    );
   };
 
   const refetchAndPick = async () => {
@@ -156,11 +162,11 @@ export async function resolveCover({ animeKey, title, year, mountEl }) {
   if (res.cached) {
     // 舊快取可能沒有 local → 用當前頁面的繁體名補上
     if (needsCoverMeta(res.data, Date.now())) enqueueMetaBackfill(animeKey); // 既有快取缺 tags/放送日 → 背景補抓
-    renderCoverCard(mountEl, { ...res.data, local: res.data.local || local }, { onChange: refetchAndPick });
+    renderCoverCard(mountEl, { ...res.data, local: res.data.local || local }, { onChange: refetchAndPick, align });
   } else if (res.data) {
     const data = { ...res.data, local };
     setCover(animeKey, data);
-    renderCoverCard(mountEl, data, { onChange: () => showPicker(res.ranked) });
+    renderCoverCard(mountEl, data, { onChange: () => showPicker(res.ranked), align });
   } else {
     showPicker(res.ranked);
   }

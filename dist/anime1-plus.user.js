@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime1.me Plus
 // @namespace    https://github.com/bakabaka0613/anime1-plus
-// @version      0.6.57
+// @version      0.6.58
 // @description  Anime1.me 增強：自動封面圖、觀看記錄、續播、自動下一集、網頁全螢幕、快捷鍵
 // @author       bakabaka0613
 // @license      MIT
@@ -1239,7 +1239,16 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     if (duration > 0) setTimeout(() => el.remove(), duration);
     return el;
   }
-  function renderCoverCard(mountEl, data, { onChange } = {}) {
+  function alignFullWidthCard(card, alignRefSel) {
+    const ref = alignRefSel && document.querySelector(alignRefSel);
+    if (!card || !ref) return;
+    const off = ref.getBoundingClientRect().left - card.getBoundingClientRect().left;
+    if (off > 1) {
+      card.style.marginLeft = `${off}px`;
+      card.style.marginRight = `${off}px`;
+    }
+  }
+  function renderCoverCard(mountEl, data, { onChange, align } = {}) {
     injectStyles();
     if (!mountEl) return;
     const old = document.querySelector(".a1p-card");
@@ -1268,6 +1277,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
       ${tagsRow}
     </div>`;
     mountEl.parentNode.insertBefore(card, mountEl);
+    alignFullWidthCard(card, align);
     card.querySelector(".a1p-change").onclick = () => onChange && onChange();
   }
   function attachCoverTagsOverlay(parentEl, getData) {
@@ -1362,7 +1372,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     parentEl.addEventListener("pointerup", onUp);
     parentEl.addEventListener("pointercancel", onUp);
   }
-  function renderCoverPicker(mountEl, ranked, parsed, onPick) {
+  function renderCoverPicker(mountEl, ranked, parsed, onPick, { align } = {}) {
     injectStyles();
     if (!mountEl) return;
     const old = document.querySelector(".a1p-card");
@@ -1384,6 +1394,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
       <div class="a1p-pick">${opts || '<span class="a1p-sub">查無候選</span>'}</div>
     </div>`;
     mountEl.parentNode.insertBefore(card, mountEl);
+    alignFullWidthCard(card, align);
     card.querySelectorAll(".a1p-opt").forEach((opt) => {
       opt.onclick = () => onPick(ranked[Number(opt.dataset.i)]);
     });
@@ -2503,7 +2514,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     }
     return { cached: false, parsed, data: confident && best ? toCoverData(best) : null, ranked, confident };
   }
-  async function resolveCover({ animeKey, title, year, mountEl }) {
+  async function resolveCover({ animeKey, title, year, mountEl, align }) {
     if (!mountEl) return;
     const listMeta = (await fetchLatestEpMap())[animeKey];
     const buckets = listMeta ? seasonBuckets(listMeta.year, listMeta.season) : void 0;
@@ -2511,11 +2522,17 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     const { parsed } = res;
     const local = title;
     const showPicker = (ranked) => {
-      renderCoverPicker(mountEl, ranked.slice(0, 6), parsed, (chosen) => {
-        const data = { ...toCoverData(chosen, true), local };
-        setCover(animeKey, data);
-        renderCoverCard(mountEl, data, { onChange: () => showPicker(ranked) });
-      });
+      renderCoverPicker(
+        mountEl,
+        ranked.slice(0, 6),
+        parsed,
+        (chosen) => {
+          const data = { ...toCoverData(chosen, true), local };
+          setCover(animeKey, data);
+          renderCoverCard(mountEl, data, { onChange: () => showPicker(ranked), align });
+        },
+        { align }
+      );
     };
     const refetchAndPick = async () => {
       const subjects = await searchAnime(parsed.baseName);
@@ -2523,11 +2540,11 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     };
     if (res.cached) {
       if (needsCoverMeta(res.data, Date.now())) enqueueMetaBackfill(animeKey);
-      renderCoverCard(mountEl, { ...res.data, local: res.data.local || local }, { onChange: refetchAndPick });
+      renderCoverCard(mountEl, { ...res.data, local: res.data.local || local }, { onChange: refetchAndPick, align });
     } else if (res.data) {
       const data = { ...res.data, local };
       setCover(animeKey, data);
-      renderCoverCard(mountEl, data, { onChange: () => showPicker(res.ranked) });
+      renderCoverCard(mountEl, data, { onChange: () => showPicker(res.ranked), align });
     } else {
       showPicker(res.ranked);
     }
@@ -3340,8 +3357,14 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     const year = cat ? cat.year : null;
     initEpisodePage({ animeKey, ep: parsed.ep, title: parsed.raw });
     if (cat && titleEl) {
-      const colArea = document.querySelector("#primary, .content-area") || titleEl;
-      resolveCover({ animeKey, title: cat.name, year, mountEl: colArea });
+      const colArea = document.querySelector("#primary, .content-area");
+      resolveCover({
+        animeKey,
+        title: cat.name,
+        year,
+        mountEl: colArea || titleEl,
+        align: colArea ? ".entry-title" : void 0
+      });
     }
     enhanceEpisodeNav({ animeKey, ep: parsed.ep, epRaw: parsed.epRaw, postId: postIdFromPath() });
   }

@@ -69,8 +69,15 @@ function initEpisodePageRoute() {
   // 封面卡掛在兩欄容器（#primary/.content-area）之前 → 橫跨整寬，與分類頁版面一致（搜尋框落到卡片下方）；
   // 退回 titleEl（舊行為：只佔左欄）僅在拿不到欄容器時。entry-title（含集數）仍留在左欄、不隱藏。
   if (cat && titleEl) {
-    const colArea = document.querySelector('#primary, .content-area') || titleEl;
-    resolveCover({ animeKey, title: cat.name, year, mountEl: colArea });
+    const colArea = document.querySelector('#primary, .content-area');
+    // 掛在兩欄容器前＝整寬；用 align 把卡片左右內縮對齊內容欄（entry-title）。拿不到欄容器才退回左欄掛載。
+    resolveCover({
+      animeKey,
+      title: cat.name,
+      year,
+      mountEl: colArea || titleEl,
+      align: colArea ? '.entry-title' : undefined,
+    });
   }
   enhanceEpisodeNav({ animeKey, ep: parsed.ep, epRaw: parsed.epRaw, postId: postIdFromPath() }); // 單集頁：水平按鈕＋快取統一序的上/下一集（含特殊集）
 }

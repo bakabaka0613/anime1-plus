@@ -358,7 +358,19 @@ export function toast(msg, { actionLabel, onAction, actions, duration = 4000 } =
 }
 
 // ---- 封面卡 ----
-export function renderCoverCard(mountEl, data, { onChange } = {}) {
+// 整寬封面卡（單集頁插在兩欄容器之前）會比內容欄文章更靠左（文章有主題內縮）。量測內容參考元素的左緣，
+// 給卡片等量左右外距 → 與下方標題/播放器對齊（分類頁靠 page-header 的 padding 天然對齊，不需此步）。
+function alignFullWidthCard(card, alignRefSel) {
+  const ref = alignRefSel && document.querySelector(alignRefSel);
+  if (!card || !ref) return;
+  const off = ref.getBoundingClientRect().left - card.getBoundingClientRect().left;
+  if (off > 1) {
+    card.style.marginLeft = `${off}px`;
+    card.style.marginRight = `${off}px`;
+  }
+}
+
+export function renderCoverCard(mountEl, data, { onChange, align } = {}) {
   injectStyles();
   if (!mountEl) return;
   const old = document.querySelector('.a1p-card');
@@ -392,6 +404,7 @@ export function renderCoverCard(mountEl, data, { onChange } = {}) {
       ${tagsRow}
     </div>`;
   mountEl.parentNode.insertBefore(card, mountEl);
+  alignFullWidthCard(card, align);
   card.querySelector('.a1p-change').onclick = () => onChange && onChange();
 }
 
@@ -505,7 +518,7 @@ export function attachCoverTagsOverlay(parentEl, getData) {
 }
 
 // ---- 低信心候選選擇 ----
-export function renderCoverPicker(mountEl, ranked, parsed, onPick) {
+export function renderCoverPicker(mountEl, ranked, parsed, onPick, { align } = {}) {
   injectStyles();
   if (!mountEl) return;
   const old = document.querySelector('.a1p-card');
@@ -529,6 +542,7 @@ export function renderCoverPicker(mountEl, ranked, parsed, onPick) {
       <div class="a1p-pick">${opts || '<span class="a1p-sub">查無候選</span>'}</div>
     </div>`;
   mountEl.parentNode.insertBefore(card, mountEl);
+  alignFullWidthCard(card, align);
   card.querySelectorAll('.a1p-opt').forEach((opt) => {
     opt.onclick = () => onPick(ranked[Number(opt.dataset.i)]);
   });
