@@ -14,11 +14,9 @@ export function injectStyles() {
   const css = `
 .a1p-card{display:flex;gap:12px;align-items:flex-start;margin:10px 0;padding:12px;
   background:#1b1b1f;border:1px solid #33343a;border-radius:10px;color:#e8e8ea;font-size:14px}
-/* 寬高用 !important：單集頁卡片掛在站方 #content 內容區內，站方對 img 的樣式（height:auto/max-width…）
-   會滲入蓋掉尺寸（分類頁掛在 .page-header 內則不受影響）→ 兩頁封面大小一致。 */
-.a1p-card img{width:96px!important;height:136px!important;object-fit:cover;border-radius:6px;flex:none;background:#2a2a30}
+.a1p-card img{width:96px;height:136px;object-fit:cover;border-radius:6px;flex:none;background:#2a2a30}
 /* 電腦端（站方斷點 769px）封面放大 1.5 倍 */
-@media (min-width:769px){.a1p-card img{width:144px!important;height:204px!important}}
+@media (min-width:769px){.a1p-card img{width:144px;height:204px}}
 .a1p-card .a1p-meta{flex:1;min-width:0}
 .a1p-card .a1p-name{font-weight:700;font-size:16px;margin:0 0 4px}
 .a1p-card .a1p-sub{color:#9aa0a6;margin:0 0 6px;
@@ -361,14 +359,15 @@ export function toast(msg, { actionLabel, onAction, actions, duration = 4000 } =
 
 // ---- 封面卡 ----
 // 整寬封面卡（單集頁插在兩欄容器之前）會比內容欄文章更靠左（文章有主題內縮）。量測內容參考元素的左緣，
-// 給卡片等量左右外距 → 與下方標題/播放器對齊（分類頁靠 page-header 的 padding 天然對齊，不需此步）。
+// 給卡片等量內縮外距 → 與下方標題/播放器對齊（分類頁靠 page-header 的 padding 天然對齊，不需此步）。
+// 分類頁的卡包在 page-header（四周等距 padding）內，上下也有留白；單集頁直接掛在 #content 只有自身小 margin，
+// 上下會貼得近 → 同步把量到的內縮值套到上下，四周留白與分類頁一致。
 function alignFullWidthCard(card, alignRefSel) {
   const ref = alignRefSel && document.querySelector(alignRefSel);
   if (!card || !ref) return;
   const off = ref.getBoundingClientRect().left - card.getBoundingClientRect().left;
   if (off > 1) {
-    card.style.marginLeft = `${off}px`;
-    card.style.marginRight = `${off}px`;
+    card.style.margin = `${off}px`;
   }
 }
 
