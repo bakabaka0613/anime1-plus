@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime1.me Plus
 // @namespace    https://github.com/bakabaka0613/anime1-plus
-// @version      0.6.70
+// @version      0.6.71
 // @description  Anime1.me 增強：自動封面圖、觀看記錄、續播、自動下一集、網頁全螢幕、快捷鍵
 // @author       bakabaka0613
 // @license      MIT
@@ -3370,7 +3370,6 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     currentAnimeKey = animeKey;
     const year = yearFromText(path);
     const firstAnchor = markCategoryEpisodes(animeKey);
-    hideEmptyEntryImages();
     const h1 = getContentH1();
     const mountEl = h1 || firstAnchor;
     if (!mountEl) return;

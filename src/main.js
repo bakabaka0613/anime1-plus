@@ -38,7 +38,6 @@ function initCategoryPage() {
   currentAnimeKey = animeKey;
   const year = yearFromText(path);
   const firstAnchor = markCategoryEpisodes(animeKey);
-  hideEmptyEntryImages(); // 站方空的特色圖容器佔位 → 隱藏
 
   const h1 = getContentH1();
   const mountEl = h1 || firstAnchor;
