@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime1.me Plus
 // @namespace    https://github.com/bakabaka0613/anime1-plus
-// @version      0.6.71
+// @version      0.6.72
 // @description  Anime1.me 增強：自動封面圖、觀看記錄、續播、自動下一集、網頁全螢幕、快捷鍵
 // @author       bakabaka0613
 // @license      MIT
@@ -1281,6 +1281,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     alignFullWidthCard(card, align);
     card.querySelector(".a1p-change").onclick = () => onChange && onChange();
   }
+  var activeTagOverlayClose = null;
   function attachCoverTagsOverlay(parentEl, getData, onFetchTags) {
     if (!parentEl || parentEl._a1pTagsBound) return;
     parentEl._a1pTagsBound = true;
@@ -1304,6 +1305,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
       parentEl.querySelectorAll(".a1p-cover-tags").forEach((n) => n.remove());
       overlay = null;
       disarm();
+      if (activeTagOverlayClose === removeNow) activeTagOverlayClose = null;
     };
     const hide = () => {
       disarm();
@@ -1313,6 +1315,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
       el.classList.add("a1p-cover-tags-out");
       el.addEventListener("animationend", () => el.remove(), { once: true });
       setTimeout(() => el.remove(), 260);
+      if (activeTagOverlayClose === removeNow) activeTagOverlayClose = null;
     };
     const armTapAnywhere = () => {
       if (docCloser) return;
@@ -1330,6 +1333,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     ].join("");
     const msgHtml = (text) => `<span class="a1p-cover-tags-msg">${escapeHtml(text)}</span>`;
     const renderOverlay = (innerHtml) => {
+      if (activeTagOverlayClose && activeTagOverlayClose !== removeNow) activeTagOverlayClose();
       removeNow();
       const sel = window.getSelection && window.getSelection();
       if (sel && sel.removeAllRanges) sel.removeAllRanges();
@@ -1337,6 +1341,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
       overlay.className = "a1p-cover-tags";
       overlay.innerHTML = `<div class="a1p-cover-tags-inner">${innerHtml}</div>`;
       parentEl.appendChild(overlay);
+      activeTagOverlayClose = removeNow;
     };
     const show = async () => {
       const { meta, tags } = tagsOf();

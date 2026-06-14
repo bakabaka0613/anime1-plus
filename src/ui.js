@@ -420,6 +420,9 @@ export function renderCoverCard(mountEl, data, { onChange, align } = {}) {
 // （tags/metaTags），故背景補抓/升級後的新 tag 也讀得到。
 // onFetchTags（選填，async）：快取尚無 tag 時即時補抓 → 不再落回原生選單，改顯示「載入標籤中…」→ 抓到就顯示、
 // 仍無則「查無標籤」。未提供且無快取 tag → 維持舊行為（不攔截、照常原生選單）。
+// 全域僅允許一個 TAG 疊層同時存在：記住「當前開著那張的即時清除函式」，新疊層顯示前先關掉它（含解除其 document closer）。
+// 否則手機上長按 A 後不放、再長按 B，A 不會消失、且 A 殘留的「點任意處關閉」會在放開時一起誤觸。
+let activeTagOverlayClose = null;
 export function attachCoverTagsOverlay(parentEl, getData, onFetchTags) {
   if (!parentEl || parentEl._a1pTagsBound) return;
   parentEl._a1pTagsBound = true;
@@ -445,6 +448,7 @@ export function attachCoverTagsOverlay(parentEl, getData, onFetchTags) {
     parentEl.querySelectorAll('.a1p-cover-tags').forEach((n) => n.remove());
     overlay = null;
     disarm();
+    if (activeTagOverlayClose === removeNow) activeTagOverlayClose = null;
   };
   // 使用者關閉：先跑淡出動畫，結束（或後備逾時）才移除。
   const hide = () => {
@@ -455,6 +459,7 @@ export function attachCoverTagsOverlay(parentEl, getData, onFetchTags) {
     el.classList.add('a1p-cover-tags-out');
     el.addEventListener('animationend', () => el.remove(), { once: true });
     setTimeout(() => el.remove(), 260); // 後備：動畫被打斷也保證移除
+    if (activeTagOverlayClose === removeNow) activeTagOverlayClose = null;
   };
   // 手機開啟後，「點任意處關閉」：以擷取階段攔截下一次 click → 關閉並吞掉該次點擊（避免關閉的點擊又觸發導航）。
   const armTapAnywhere = () => {
@@ -474,6 +479,7 @@ export function attachCoverTagsOverlay(parentEl, getData, onFetchTags) {
     ].join('');
   const msgHtml = (text) => `<span class="a1p-cover-tags-msg">${escapeHtml(text)}</span>`;
   const renderOverlay = (innerHtml) => {
+    if (activeTagOverlayClose && activeTagOverlayClose !== removeNow) activeTagOverlayClose(); // 先關掉別張海報的疊層
     removeNow(); // 清場（含淡出中的殘留），不淡出，立刻換新
     const sel = window.getSelection && window.getSelection(); // 長按常會順手選取附近文字 → 清掉
     if (sel && sel.removeAllRanges) sel.removeAllRanges();
@@ -481,6 +487,7 @@ export function attachCoverTagsOverlay(parentEl, getData, onFetchTags) {
     overlay.className = 'a1p-cover-tags';
     overlay.innerHTML = `<div class="a1p-cover-tags-inner">${innerHtml}</div>`;
     parentEl.appendChild(overlay); // 疊在封面上（z-index 高）→ 蓋住圖、點擊不會誤觸原本的點封面導航
+    activeTagOverlayClose = removeNow; // 標記本疊層為當前唯一開著的
   };
   const show = async () => {
     const { meta, tags } = tagsOf();
