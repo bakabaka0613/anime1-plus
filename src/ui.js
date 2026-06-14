@@ -12,6 +12,10 @@ export function injectStyles() {
   if (stylesInjected) return;
   stylesInjected = true;
   const css = `
+/* 單集頁：清掉站方文章標題（.entry-header / .entry-title）上方的預設間距，讓集數標題貼齊內容頂部 */
+body.a1p-episode-page .content-area article,
+body.a1p-episode-page .entry-header,
+body.a1p-episode-page .entry-title{margin-top:0!important;padding-top:0!important}
 .a1p-card{display:flex;gap:12px;align-items:flex-start;margin:0;padding:12px;
   background:#1b1b1f;border:1px solid #33343a;border-radius:10px;color:#e8e8ea;font-size:14px}
 .a1p-card img{width:96px;height:136px;object-fit:cover;border-radius:6px;flex:none;background:#2a2a30}
