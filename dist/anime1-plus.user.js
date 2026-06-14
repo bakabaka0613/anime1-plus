@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime1.me Plus
 // @namespace    https://github.com/bakabaka0613/anime1-plus
-// @version      0.6.65
+// @version      0.6.66
 // @description  Anime1.me 增強：自動封面圖、觀看記錄、續播、自動下一集、網頁全螢幕、快捷鍵
 // @author       bakabaka0613
 // @license      MIT
@@ -904,7 +904,7 @@
     if (stylesInjected) return;
     stylesInjected = true;
     const css = `
-.a1p-card{display:flex;gap:12px;align-items:flex-start;margin:10px 0;padding:12px;
+.a1p-card{display:flex;gap:12px;align-items:flex-start;margin:0;padding:12px;
   background:#1b1b1f;border:1px solid #33343a;border-radius:10px;color:#e8e8ea;font-size:14px}
 .a1p-card img{width:96px;height:136px;object-fit:cover;border-radius:6px;flex:none;background:#2a2a30}
 /* 電腦端（站方斷點 769px）封面放大 1.5 倍 */
@@ -1244,7 +1244,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     if (!card || !ref) return;
     const off = ref.getBoundingClientRect().left - card.getBoundingClientRect().left;
     if (off > 1) {
-      card.style.margin = `${off + 10}px ${off}px`;
+      card.style.margin = `${off}px`;
     }
   }
   function renderCoverCard(mountEl, data, { onChange, align } = {}) {

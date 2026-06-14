@@ -12,7 +12,7 @@ export function injectStyles() {
   if (stylesInjected) return;
   stylesInjected = true;
   const css = `
-.a1p-card{display:flex;gap:12px;align-items:flex-start;margin:10px 0;padding:12px;
+.a1p-card{display:flex;gap:12px;align-items:flex-start;margin:0;padding:12px;
   background:#1b1b1f;border:1px solid #33343a;border-radius:10px;color:#e8e8ea;font-size:14px}
 .a1p-card img{width:96px;height:136px;object-fit:cover;border-radius:6px;flex:none;background:#2a2a30}
 /* 電腦端（站方斷點 769px）封面放大 1.5 倍 */
@@ -367,10 +367,9 @@ function alignFullWidthCard(card, alignRefSel) {
   if (!card || !ref) return;
   const off = ref.getBoundingClientRect().left - card.getBoundingClientRect().left;
   if (off > 1) {
-    // 左右＝off（對齊內容欄，等同分類頁 page-header 的水平 padding）。
-    // 上下＝off + 10：分類頁卡片除了 page-header 的等距 padding 外，還疊著 .a1p-card 自身的預設
-    // margin:10px 0；單集頁無 page-header，故縱向補回這 10px，上下留白才與分類頁一致。
-    card.style.margin = `${off + 10}px ${off}px`;
+    // off 等距：對齊內容欄（＝分類頁 page-header 的等距 padding）。.a1p-card 自身已無預設 margin，
+    // 故四周一致、與分類頁同。
+    card.style.margin = `${off}px`;
   }
 }
 
