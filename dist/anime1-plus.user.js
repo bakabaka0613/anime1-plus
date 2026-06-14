@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime1.me Plus
 // @namespace    https://github.com/bakabaka0613/anime1-plus
-// @version      0.6.56
+// @version      0.6.57
 // @description  Anime1.me 增強：自動封面圖、觀看記錄、續播、自動下一集、網頁全螢幕、快捷鍵
 // @author       bakabaka0613
 // @license      MIT
@@ -3339,7 +3339,10 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     currentAnimeKey = animeKey;
     const year = cat ? cat.year : null;
     initEpisodePage({ animeKey, ep: parsed.ep, title: parsed.raw });
-    if (cat && titleEl) resolveCover({ animeKey, title: cat.name, year, mountEl: titleEl });
+    if (cat && titleEl) {
+      const colArea = document.querySelector("#primary, .content-area") || titleEl;
+      resolveCover({ animeKey, title: cat.name, year, mountEl: colArea });
+    }
     enhanceEpisodeNav({ animeKey, ep: parsed.ep, epRaw: parsed.epRaw, postId: postIdFromPath() });
   }
   function downloadJson(text, filename) {
