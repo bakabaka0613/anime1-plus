@@ -29,8 +29,30 @@ function gmGist({ method, path, token, body }) {
   });
 }
 
+// 從 GitHub 限速回應標頭算出「冷卻到何時」（epoch ms）。0 = 非速率限制 / 無法判定。
+// 優先 Retry-After（秒；次級限速會給）；否則 x-ratelimit-remaining=0 時用 x-ratelimit-reset（epoch 秒）。
+// 上限封頂 1 小時，避免時鐘偏移或異常值把同步鎖死太久；算出的時點不在未來則視為無效（回 0）。
+export function parseRateLimitReset(responseHeaders, nowMs) {
+  const h = String(responseHeaders || '').toLowerCase();
+  let until = 0;
+  const retry = /^[ \t]*retry-after:[ \t]*(\d+)/m.exec(h);
+  if (retry) {
+    until = nowMs + Number(retry[1]) * 1000;
+  } else {
+    const remaining = /^[ \t]*x-ratelimit-remaining:[ \t]*(\d+)/m.exec(h);
+    const reset = /^[ \t]*x-ratelimit-reset:[ \t]*(\d+)/m.exec(h);
+    if (reset && remaining && Number(remaining[1]) === 0) until = Number(reset[1]) * 1000;
+  }
+  if (until <= nowMs) return 0;
+  return Math.min(until, nowMs + 60 * 60 * 1000);
+}
+
 function parseOrThrow(res, ctx) {
   if (res.status < 200 || res.status >= 300) {
+    if (res.status === 403 || res.status === 429) {
+      const until = parseRateLimitReset(res.responseHeaders, Date.now());
+      if (until) setSyncConfig({ rateLimitUntil: until }); // 持久化 → 各分頁/重整都退避
+    }
     let msg = `${ctx} HTTP ${res.status}`;
     try {
       const j = JSON.parse(res.responseText);
@@ -116,6 +138,14 @@ export async function syncNow({ silent = false } = {}) {
   const cfg = getSyncConfig();
   if (!cfg.enabled || !cfg.token || !cfg.gistId) return { ok: false, reason: 'not-configured' };
   if (syncing) return { ok: false, reason: 'busy' };
+  const now = Date.now();
+  if (cfg.rateLimitUntil && now < cfg.rateLimitUntil) {
+    if (!silent) {
+      const mins = Math.max(1, Math.ceil((cfg.rateLimitUntil - now) / 60000));
+      toast(`已達 GitHub API 速率上限，約 ${mins} 分鐘後自動重試`, { duration: 5000 });
+    }
+    return { ok: false, reason: 'rate-limited' };
+  }
   syncing = true;
   try {
     const remote = await pullGist(cfg.token, cfg.gistId);
@@ -124,7 +154,7 @@ export async function syncNow({ silent = false } = {}) {
     const remoteStr = JSON.stringify({ watch: remote.watch || {}, meta: remote.meta || {} });
     const localStr = JSON.stringify({ watch: subset.watch || {}, meta: subset.meta || {} });
     if (localStr !== remoteStr) await pushGist(cfg.token, cfg.gistId, subset); // 合併後若有新增才寫回
-    setSyncConfig({ lastSyncAt: Date.now(), lastError: '' });
+    setSyncConfig({ lastSyncAt: Date.now(), lastError: '', rateLimitUntil: 0 }); // 成功 → 清除冷卻
     if (changed && !silent) toast('已同步追番進度，部分頁面重新整理後更新', { duration: 3500 });
     return { ok: true, changed };
   } catch (e) {
@@ -142,10 +172,13 @@ export function schedulePush() {
   const cfg = getSyncConfig();
   if (!cfg.enabled || !cfg.token || !cfg.gistId) return;
   if (pushTimer) clearTimeout(pushTimer);
+  // 冷卻中：把 flush 排到重置時點（+1s）而非每 4s 狂重試 → 期間多次寫入只會在解除後 push 一次。
+  const now = Date.now();
+  const delay = cfg.rateLimitUntil && cfg.rateLimitUntil > now ? cfg.rateLimitUntil - now + 1000 : PUSH_DEBOUNCE;
   pushTimer = setTimeout(() => {
     pushTimer = null;
     syncNow({ silent: true });
-  }, PUSH_DEBOUNCE);
+  }, delay);
 }
 
 // 啟動：訂閱資料變動；已設定則先拉一次。

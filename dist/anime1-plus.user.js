@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime1.me Plus
 // @namespace    https://github.com/bakabaka0613/anime1-plus
-// @version      0.6.72
+// @version      0.6.73
 // @description  Anime1.me 增強：自動封面圖、觀看記錄、續播、自動下一集、網頁全螢幕、快捷鍵
 // @author       bakabaka0613
 // @license      MIT
@@ -823,7 +823,7 @@
       settings: { ...root.settings, ...incoming.settings || {} }
     });
   }
-  var DEFAULT_SYNC = { token: "", gistId: "", enabled: false, lastSyncAt: 0, lastError: "" };
+  var DEFAULT_SYNC = { token: "", gistId: "", enabled: false, lastSyncAt: 0, lastError: "", rateLimitUntil: 0 };
   function getSyncConfig() {
     try {
       const raw = GM_getValue(SYNC_KEY, "");
@@ -3238,8 +3238,26 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
       });
     });
   }
+  function parseRateLimitReset(responseHeaders, nowMs) {
+    const h = String(responseHeaders || "").toLowerCase();
+    let until = 0;
+    const retry = /^[ \t]*retry-after:[ \t]*(\d+)/m.exec(h);
+    if (retry) {
+      until = nowMs + Number(retry[1]) * 1e3;
+    } else {
+      const remaining = /^[ \t]*x-ratelimit-remaining:[ \t]*(\d+)/m.exec(h);
+      const reset = /^[ \t]*x-ratelimit-reset:[ \t]*(\d+)/m.exec(h);
+      if (reset && remaining && Number(remaining[1]) === 0) until = Number(reset[1]) * 1e3;
+    }
+    if (until <= nowMs) return 0;
+    return Math.min(until, nowMs + 60 * 60 * 1e3);
+  }
   function parseOrThrow(res, ctx) {
     if (res.status < 200 || res.status >= 300) {
+      if (res.status === 403 || res.status === 429) {
+        const until = parseRateLimitReset(res.responseHeaders, Date.now());
+        if (until) setSyncConfig({ rateLimitUntil: until });
+      }
       let msg = `${ctx} HTTP ${res.status}`;
       try {
         const j = JSON.parse(res.responseText);
@@ -3305,6 +3323,14 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     const cfg = getSyncConfig();
     if (!cfg.enabled || !cfg.token || !cfg.gistId) return { ok: false, reason: "not-configured" };
     if (syncing) return { ok: false, reason: "busy" };
+    const now = Date.now();
+    if (cfg.rateLimitUntil && now < cfg.rateLimitUntil) {
+      if (!silent) {
+        const mins = Math.max(1, Math.ceil((cfg.rateLimitUntil - now) / 6e4));
+        toast(`已達 GitHub API 速率上限，約 ${mins} 分鐘後自動重試`, { duration: 5e3 });
+      }
+      return { ok: false, reason: "rate-limited" };
+    }
     syncing = true;
     try {
       const remote = await pullGist(cfg.token, cfg.gistId);
@@ -3313,7 +3339,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
       const remoteStr = JSON.stringify({ watch: remote.watch || {}, meta: remote.meta || {} });
       const localStr = JSON.stringify({ watch: subset.watch || {}, meta: subset.meta || {} });
       if (localStr !== remoteStr) await pushGist(cfg.token, cfg.gistId, subset);
-      setSyncConfig({ lastSyncAt: Date.now(), lastError: "" });
+      setSyncConfig({ lastSyncAt: Date.now(), lastError: "", rateLimitUntil: 0 });
       if (changed && !silent) toast("已同步追番進度，部分頁面重新整理後更新", { duration: 3500 });
       return { ok: true, changed };
     } catch (e) {
@@ -3329,10 +3355,12 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     const cfg = getSyncConfig();
     if (!cfg.enabled || !cfg.token || !cfg.gistId) return;
     if (pushTimer) clearTimeout(pushTimer);
+    const now = Date.now();
+    const delay = cfg.rateLimitUntil && cfg.rateLimitUntil > now ? cfg.rateLimitUntil - now + 1e3 : PUSH_DEBOUNCE;
     pushTimer = setTimeout(() => {
       pushTimer = null;
       syncNow({ silent: true });
-    }, PUSH_DEBOUNCE);
+    }, delay);
   }
   function initSync() {
     onDataChange(schedulePush);

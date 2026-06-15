@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeSync } from '../src/util.js';
-import { resolveGistId } from '../src/sync.js';
+import { resolveGistId, parseRateLimitReset } from '../src/sync.js';
 
 // mergeSync(local, remote) → { watch, meta }：逐集（per-episode）按 watchedAt 合併 watch，
 // meta 的 maxEpSeen 取 max。用於 GitHub Gist 多端同步，避免淺合併整包覆蓋。
@@ -235,4 +235,43 @@ test('mergeSync：episodes union 依 postId 去重（同 postId 不重複）', (
   const remote = { watch: {}, meta: { 'cat:1': { maxEpSeen: 1, episodes: [{ ep: 1, postId: 'p1' }] } } };
   const { meta } = mergeSync(local, remote);
   assert.equal(meta['cat:1'].episodes.length, 1);
+});
+
+// ---- parseRateLimitReset：GitHub 限速退避（403/429 標頭 → 冷卻到何時 epoch ms）----
+const NOW = 1_700_000_000_000;
+
+test('Retry-After（秒）→ now + N*1000（次級限速）', () => {
+  assert.equal(parseRateLimitReset('Retry-After: 60', NOW), NOW + 60000);
+});
+
+test('remaining=0 + reset（epoch 秒）→ reset*1000', () => {
+  const reset = Math.floor(NOW / 1000) + 1800; // 30 分鐘後
+  const headers = `x-ratelimit-remaining: 0\nx-ratelimit-reset: ${reset}`;
+  assert.equal(parseRateLimitReset(headers, NOW), reset * 1000);
+});
+
+test('remaining>0 → 非限速，回 0（即使有 reset）', () => {
+  const reset = Math.floor(NOW / 1000) + 1800;
+  const headers = `x-ratelimit-remaining: 17\nx-ratelimit-reset: ${reset}`;
+  assert.equal(parseRateLimitReset(headers, NOW), 0);
+});
+
+test('reset 在過去（時鐘偏移）→ 回 0', () => {
+  const reset = Math.floor(NOW / 1000) - 10;
+  const headers = `x-ratelimit-remaining: 0\nx-ratelimit-reset: ${reset}`;
+  assert.equal(parseRateLimitReset(headers, NOW), 0);
+});
+
+test('無相關標頭 / 空 → 回 0', () => {
+  assert.equal(parseRateLimitReset('content-type: application/json', NOW), 0);
+  assert.equal(parseRateLimitReset('', NOW), 0);
+  assert.equal(parseRateLimitReset(null, NOW), 0);
+});
+
+test('Retry-After 過大 → 封頂 1 小時', () => {
+  assert.equal(parseRateLimitReset('Retry-After: 99999', NOW), NOW + 60 * 60 * 1000);
+});
+
+test('大小寫不敏感（標頭名混合大小寫）', () => {
+  assert.equal(parseRateLimitReset('RETRY-AFTER: 30', NOW), NOW + 30000);
 });
