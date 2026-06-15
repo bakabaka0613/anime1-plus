@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime1.me Plus
 // @namespace    https://github.com/bakabaka0613/anime1-plus
-// @version      0.6.73
+// @version      0.6.74
 // @description  Anime1.me 增強：自動封面圖、觀看記錄、續播、自動下一集、網頁全螢幕、快捷鍵
 // @author       bakabaka0613
 // @license      MIT
@@ -823,7 +823,7 @@
       settings: { ...root.settings, ...incoming.settings || {} }
     });
   }
-  var DEFAULT_SYNC = { token: "", gistId: "", enabled: false, lastSyncAt: 0, lastError: "", rateLimitUntil: 0 };
+  var DEFAULT_SYNC = { token: "", gistId: "", enabled: false, lastSyncAt: 0, lastError: "", rateLimitUntil: 0, lastAttemptAt: 0 };
   function getSyncConfig() {
     try {
       const raw = GM_getValue(SYNC_KEY, "");
@@ -3219,6 +3219,11 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
   var GIST_FILENAME = "anime1-plus-sync.json";
   var GIST_DESC = "anime1-plus 追番進度同步（請勿手動編輯）";
   var PUSH_DEBOUNCE = 4e3;
+  var SYNC_MIN_GAP = 5e3;
+  function inSyncCooldown(lastAttemptAt, now, force = false, gap = SYNC_MIN_GAP) {
+    if (force) return false;
+    return now - (lastAttemptAt || 0) < gap;
+  }
   function gmGist({ method, path, token, body }) {
     return new Promise((resolve, reject) => {
       GM_xmlhttpRequest({
@@ -3319,7 +3324,11 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
   }
   var syncing = false;
   var pushTimer = null;
-  async function syncNow({ silent = false } = {}) {
+  var lastSubsetSig = null;
+  function subsetSig() {
+    return JSON.stringify(getSyncSubset());
+  }
+  async function syncNow({ silent = false, force = false } = {}) {
     const cfg = getSyncConfig();
     if (!cfg.enabled || !cfg.token || !cfg.gistId) return { ok: false, reason: "not-configured" };
     if (syncing) return { ok: false, reason: "busy" };
@@ -3331,7 +3340,9 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
       }
       return { ok: false, reason: "rate-limited" };
     }
+    if (inSyncCooldown(cfg.lastAttemptAt, now, force)) return { ok: false, reason: "cooldown" };
     syncing = true;
+    setSyncConfig({ lastAttemptAt: now });
     try {
       const remote = await pullGist(cfg.token, cfg.gistId);
       const { changed } = applySyncedData(remote);
@@ -3339,6 +3350,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
       const remoteStr = JSON.stringify({ watch: remote.watch || {}, meta: remote.meta || {} });
       const localStr = JSON.stringify({ watch: subset.watch || {}, meta: subset.meta || {} });
       if (localStr !== remoteStr) await pushGist(cfg.token, cfg.gistId, subset);
+      lastSubsetSig = localStr;
       setSyncConfig({ lastSyncAt: Date.now(), lastError: "", rateLimitUntil: 0 });
       if (changed && !silent) toast("已同步追番進度，部分頁面重新整理後更新", { duration: 3500 });
       return { ok: true, changed };
@@ -3354,15 +3366,26 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     if (syncing) return;
     const cfg = getSyncConfig();
     if (!cfg.enabled || !cfg.token || !cfg.gistId) return;
+    const sig = subsetSig();
+    if (sig === lastSubsetSig) return;
+    lastSubsetSig = sig;
     if (pushTimer) clearTimeout(pushTimer);
     const now = Date.now();
-    const delay = cfg.rateLimitUntil && cfg.rateLimitUntil > now ? cfg.rateLimitUntil - now + 1e3 : PUSH_DEBOUNCE;
-    pushTimer = setTimeout(() => {
+    let delay = PUSH_DEBOUNCE;
+    if (cfg.rateLimitUntil && cfg.rateLimitUntil > now) delay = Math.max(delay, cfg.rateLimitUntil - now + 1e3);
+    const gapLeft = SYNC_MIN_GAP - (now - (cfg.lastAttemptAt || 0));
+    if (gapLeft > 0) delay = Math.max(delay, gapLeft + 250);
+    pushTimer = setTimeout(async () => {
       pushTimer = null;
-      syncNow({ silent: true });
+      const r = await syncNow({ silent: true });
+      if (r && !r.ok && (r.reason === "cooldown" || r.reason === "rate-limited" || r.reason === "busy")) {
+        lastSubsetSig = null;
+        schedulePush();
+      }
     }, delay);
   }
   function initSync() {
+    lastSubsetSig = subsetSig();
     onDataChange(schedulePush);
     const cfg = getSyncConfig();
     if (cfg.enabled && cfg.token && cfg.gistId) syncNow({ silent: true });
@@ -3385,7 +3408,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     try {
       const gistId = await resolveGistId(token, cfg.gistId);
       setSyncConfig({ gistId, enabled: true, lastError: "" });
-      const r = await syncNow({ silent: true });
+      const r = await syncNow({ silent: true, force: true });
       if (r.ok) toast("同步已啟用並完成首次同步 ✓", { duration: 3500 });
       else toast(`同步已設定，但首次同步失敗：${r.reason}`, { duration: 5e3 });
     } catch (e) {
@@ -3490,7 +3513,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
     if (sync.enabled && sync.gistId) {
       GM_registerMenuCommand("☁️ 立即同步", async () => {
         toast("同步中…", { duration: 1500 });
-        const r = await syncNow({ silent: true });
+        const r = await syncNow({ silent: true, force: true });
         if (r.ok) toast(r.changed ? "同步完成，部分頁面重新整理後更新" : "已是最新進度 ✓", { duration: 3e3 });
         else toast(`同步失敗：${r.reason}`, { duration: 5e3 });
       });

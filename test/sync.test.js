@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeSync } from '../src/util.js';
-import { resolveGistId, parseRateLimitReset } from '../src/sync.js';
+import { resolveGistId, parseRateLimitReset, inSyncCooldown } from '../src/sync.js';
 
 // mergeSync(local, remote) → { watch, meta }：逐集（per-episode）按 watchedAt 合併 watch，
 // meta 的 maxEpSeen 取 max。用於 GitHub Gist 多端同步，避免淺合併整包覆蓋。
@@ -274,4 +274,28 @@ test('Retry-After 過大 → 封頂 1 小時', () => {
 
 test('大小寫不敏感（標頭名混合大小寫）', () => {
   assert.equal(parseRateLimitReset('RETRY-AFTER: 30', NOW), NOW + 30000);
+});
+
+// ---- inSyncCooldown：全局最小同步間隔（跨分頁，預設 5s）----
+test('距上次嘗試 < gap → 冷卻中（true，不觸發）', () => {
+  assert.equal(inSyncCooldown(NOW - 2000, NOW, false, 5000), true);
+});
+
+test('距上次嘗試 ≥ gap → 不在冷卻（false，可同步）', () => {
+  assert.equal(inSyncCooldown(NOW - 5000, NOW, false, 5000), false);
+  assert.equal(inSyncCooldown(NOW - 9000, NOW, false, 5000), false);
+});
+
+test('force（手動/設定）一律放行，即使剛同步過', () => {
+  assert.equal(inSyncCooldown(NOW - 100, NOW, true, 5000), false);
+});
+
+test('從未同步過（lastAttemptAt 0/undefined）→ 不在冷卻（首次允許）', () => {
+  assert.equal(inSyncCooldown(0, NOW, false, 5000), false);
+  assert.equal(inSyncCooldown(undefined, NOW, false, 5000), false);
+});
+
+test('預設 gap = 5000（不帶 gap 參數）', () => {
+  assert.equal(inSyncCooldown(NOW - 4999, NOW, false), true);
+  assert.equal(inSyncCooldown(NOW - 5001, NOW, false), false);
 });

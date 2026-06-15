@@ -7,6 +7,13 @@ import { toast } from './ui.js';
 const GIST_FILENAME = 'anime1-plus-sync.json';
 const GIST_DESC = 'anime1-plus 追番進度同步（請勿手動編輯）';
 const PUSH_DEBOUNCE = 4000; // 連續觀看寫入合併成一次上傳
+const SYNC_MIN_GAP = 5000; // 全局最小同步間隔（跨分頁，經 config.lastAttemptAt 持久化）
+
+// 是否落在全局最小間隔冷卻內（純函式，便於測試）。force（手動/設定）一律放行。
+export function inSyncCooldown(lastAttemptAt, now, force = false, gap = SYNC_MIN_GAP) {
+  if (force) return false;
+  return now - (lastAttemptAt || 0) < gap;
+}
 
 // ---- 網路層：Promise 化的 GM_xmlhttpRequest（仿 bangumi.js gmFetch）----
 function gmGist({ method, path, token, body }) {
@@ -132,9 +139,16 @@ export async function pushGist(token, gistId, subset) {
 // ---- 編排 ----
 let syncing = false;
 let pushTimer = null;
+let lastSubsetSig = null; // 最近一次「已知/已推送」的 watch+meta 簽章，用來略過封面/設定等無關寫入
+
+// 目前要同步子集（watch+meta）的簽章。與 syncNow 內的 localStr 同格式，dedup 才會一致。
+function subsetSig() {
+  return JSON.stringify(getSyncSubset());
+}
 
 // pull → 逐集合併進本機 → 若與遠端不同則 push 回去（pull-merge-push，對單人低並發 race-safe）。
-export async function syncNow({ silent = false } = {}) {
+// force：手動「立即同步」/ 設定流程用，略過全局最小間隔冷卻。
+export async function syncNow({ silent = false, force = false } = {}) {
   const cfg = getSyncConfig();
   if (!cfg.enabled || !cfg.token || !cfg.gistId) return { ok: false, reason: 'not-configured' };
   if (syncing) return { ok: false, reason: 'busy' };
@@ -146,7 +160,10 @@ export async function syncNow({ silent = false } = {}) {
     }
     return { ok: false, reason: 'rate-limited' };
   }
+  // 全局最小間隔（跨分頁，經 config.lastAttemptAt 持久化）：擋多分頁同時載入 / 快速重整各自 pull。
+  if (inSyncCooldown(cfg.lastAttemptAt, now, force)) return { ok: false, reason: 'cooldown' };
   syncing = true;
+  setSyncConfig({ lastAttemptAt: now }); // 立即占位 → 其他分頁/重排看得到（setSyncConfig 不經 saveRoot，無回授）
   try {
     const remote = await pullGist(cfg.token, cfg.gistId);
     const { changed } = applySyncedData(remote); // 合併期間的 saveRoot 會觸發 changeListener，但 syncing=true 時 schedulePush 會跳過
@@ -154,7 +171,8 @@ export async function syncNow({ silent = false } = {}) {
     const remoteStr = JSON.stringify({ watch: remote.watch || {}, meta: remote.meta || {} });
     const localStr = JSON.stringify({ watch: subset.watch || {}, meta: subset.meta || {} });
     if (localStr !== remoteStr) await pushGist(cfg.token, cfg.gistId, subset); // 合併後若有新增才寫回
-    setSyncConfig({ lastSyncAt: Date.now(), lastError: '', rateLimitUntil: 0 }); // 成功 → 清除冷卻
+    lastSubsetSig = localStr; // 已與遠端一致 → 設為基準，之後相同資料不再排程
+    setSyncConfig({ lastSyncAt: Date.now(), lastError: '', rateLimitUntil: 0 }); // 成功 → 清除速率限制冷卻
     if (changed && !silent) toast('已同步追番進度，部分頁面重新整理後更新', { duration: 3500 });
     return { ok: true, changed };
   } catch (e) {
@@ -166,23 +184,36 @@ export async function syncNow({ silent = false } = {}) {
   }
 }
 
-// 本機 watch/meta 變動後，debounce 觸發一次同步上傳
+// 本機資料變動後，debounce 觸發一次同步上傳。
+// 只有 watch/meta（同步子集）真的變了才排程 → 封面快取（setCover）、設定等無關寫入不再白跑一個 pull。
 export function schedulePush() {
   if (syncing) return; // 同步自身寫入觸發的，不重排，避免回授迴圈
   const cfg = getSyncConfig();
   if (!cfg.enabled || !cfg.token || !cfg.gistId) return;
+  const sig = subsetSig();
+  if (sig === lastSubsetSig) return; // watch/meta 沒變 → 不排程
+  lastSubsetSig = sig;
   if (pushTimer) clearTimeout(pushTimer);
-  // 冷卻中：把 flush 排到重置時點（+1s）而非每 4s 狂重試 → 期間多次寫入只會在解除後 push 一次。
+  // delay 取「debounce、速率限制冷卻、全局最小間隔」三者最久者 → 排到解除後一次 push，期間不狂重試。
   const now = Date.now();
-  const delay = cfg.rateLimitUntil && cfg.rateLimitUntil > now ? cfg.rateLimitUntil - now + 1000 : PUSH_DEBOUNCE;
-  pushTimer = setTimeout(() => {
+  let delay = PUSH_DEBOUNCE;
+  if (cfg.rateLimitUntil && cfg.rateLimitUntil > now) delay = Math.max(delay, cfg.rateLimitUntil - now + 1000);
+  const gapLeft = SYNC_MIN_GAP - (now - (cfg.lastAttemptAt || 0));
+  if (gapLeft > 0) delay = Math.max(delay, gapLeft + 250);
+  pushTimer = setTimeout(async () => {
     pushTimer = null;
-    syncNow({ silent: true });
+    const r = await syncNow({ silent: true });
+    // 被全局CD/限速/忙碌暫時擋下，但仍有未推送變更 → 重排（自我修復，不丟資料）。
+    if (r && !r.ok && (r.reason === 'cooldown' || r.reason === 'rate-limited' || r.reason === 'busy')) {
+      lastSubsetSig = null; // 迫使下次 schedulePush 視為有變更
+      schedulePush();
+    }
   }, delay);
 }
 
-// 啟動：訂閱資料變動；已設定則先拉一次。
+// 啟動：建立 watch/meta 基準簽章 → 訂閱資料變動；已設定則先拉一次（受全局最小間隔節流）。
 export function initSync() {
+  lastSubsetSig = subsetSig(); // 基準：載入當下的 watch/meta，後續封面寫入不會誤判為「有變更」
   onDataChange(schedulePush);
   const cfg = getSyncConfig();
   if (cfg.enabled && cfg.token && cfg.gistId) syncNow({ silent: true });
@@ -209,7 +240,7 @@ export async function configureSync() {
     // 不盲信舊 gistId：驗證可讀，404（已刪/換帳號）才重新解析，避免卡在讀取 gist HTTP 404。
     const gistId = await resolveGistId(token, cfg.gistId);
     setSyncConfig({ gistId, enabled: true, lastError: '' });
-    const r = await syncNow({ silent: true });
+    const r = await syncNow({ silent: true, force: true }); // 設定後立即同步，不受全局間隔節流
     if (r.ok) toast('同步已啟用並完成首次同步 ✓', { duration: 3500 });
     else toast(`同步已設定，但首次同步失敗：${r.reason}`, { duration: 5000 });
   } catch (e) {

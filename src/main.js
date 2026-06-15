@@ -142,7 +142,7 @@ function registerMenu() {
   if (sync.enabled && sync.gistId) {
     GM_registerMenuCommand('☁️ 立即同步', async () => {
       toast('同步中…', { duration: 1500 });
-      const r = await syncNow({ silent: true });
+      const r = await syncNow({ silent: true, force: true }); // 手動立即同步：略過全局間隔節流
       if (r.ok) toast(r.changed ? '同步完成，部分頁面重新整理後更新' : '已是最新進度 ✓', { duration: 3000 });
       else toast(`同步失敗：${r.reason}`, { duration: 5000 });
     });

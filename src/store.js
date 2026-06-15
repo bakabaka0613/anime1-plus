@@ -283,7 +283,7 @@ export function importAll(jsonText, { merge = true } = {}) {
 }
 
 // ---- 多端同步（GitHub Gist）----
-const DEFAULT_SYNC = { token: '', gistId: '', enabled: false, lastSyncAt: 0, lastError: '', rateLimitUntil: 0 };
+const DEFAULT_SYNC = { token: '', gistId: '', enabled: false, lastSyncAt: 0, lastError: '', rateLimitUntil: 0, lastAttemptAt: 0 };
 
 export function getSyncConfig() {
   try {
