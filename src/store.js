@@ -12,6 +12,9 @@ const RECHECK_LEASE_KEY = 'a1p:recheck_lease';
 const COVER_EVT_KEY = 'a1p:cover_evt';
 // 複查優先序提示 key：主頁把目前「視窗就近的 catId 順序」廣播給持租約的 worker，讓它先複查使用者眼前那批。
 const RECHECK_HINT_KEY = 'a1p:recheck_hint';
+// 最後一次本地觀看進度寫入時間（心跳）：sync.js 用「now - 此值 < 門檻」判定影片是否正在觀看，
+// 據此動態調整同步全局 cd（觀看中拉長、停止後縮短）。持久化 → 跨分頁共用同一判定。不入匯出。
+const LAST_WRITE_KEY = 'a1p:last_write';
 
 const DEFAULT_SETTINGS = {
   autoNext: true, // 看完自動下一集
@@ -142,6 +145,19 @@ export function setEpisodeProgress(catId, ep, data) {
   root.watch[catId][ep] = rec;
   if (root.meta[catId] && root.meta[catId].deletedAt) delete root.meta[catId].deletedAt; // 再次觀看 → 復原（清除刪除墓碑）
   saveRoot(root);
+  markLocalWrite(); // 心跳：標記「剛寫過進度」→ 供 sync 判定影片觀看中
+}
+
+// ---- 觀看心跳（最後一次本地進度寫入時間）----
+// 只有真實播放才會走到 setEpisodeProgress（progress.js 的 0-flash guard 已擋掉重載瞬間的 0 寫入），
+// 故此戳記＝「最近是否仍在持續看片」的可靠訊號。批次標記（markAnimeWatched）走 saveRoot、不戳心跳，
+// 不會被誤判成正在看片。
+function markLocalWrite() {
+  GM_setValue(LAST_WRITE_KEY, Date.now());
+}
+export function getLastWriteAt() {
+  const v = GM_getValue(LAST_WRITE_KEY, 0);
+  return typeof v === 'number' ? v : Number(v) || 0;
 }
 
 // ---- meta（標題、看過的最大集數，供新番提醒）----

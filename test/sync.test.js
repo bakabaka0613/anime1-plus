@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeSync } from '../src/util.js';
-import { resolveGistId, parseRateLimitReset, inSyncCooldown } from '../src/sync.js';
+import { resolveGistId, parseRateLimitReset, inSyncCooldown, syncGap } from '../src/sync.js';
 
 // mergeSync(local, remote) → { watch, meta }：逐集（per-episode）按 watchedAt 合併 watch，
 // meta 的 maxEpSeen 取 max。用於 GitHub Gist 多端同步，避免淺合併整包覆蓋。
@@ -295,7 +295,29 @@ test('從未同步過（lastAttemptAt 0/undefined）→ 不在冷卻（首次允
   assert.equal(inSyncCooldown(undefined, NOW, false, 5000), false);
 });
 
-test('預設 gap = 5000（不帶 gap 參數）', () => {
-  assert.equal(inSyncCooldown(NOW - 4999, NOW, false), true);
-  assert.equal(inSyncCooldown(NOW - 5001, NOW, false), false);
+test('預設 gap = GAP_IDLE 10000（不帶 gap 參數）', () => {
+  assert.equal(inSyncCooldown(NOW - 9999, NOW, false), true);
+  assert.equal(inSyncCooldown(NOW - 10001, NOW, false), false);
+});
+
+// ---- syncGap：依「最後本地寫入心跳」動態決定全局最小間隔 ----
+test('心跳新鮮（now - 最後寫入 < 7s）→ 看片中 → 30s', () => {
+  assert.equal(syncGap(NOW - 0, NOW), 30000);
+  assert.equal(syncGap(NOW - 5000, NOW), 30000); // 本地每 5s 寫一次，仍算看片中
+  assert.equal(syncGap(NOW - 6999, NOW), 30000);
+});
+
+test('心跳過期（now - 最後寫入 ≥ 7s）→ 停止 → 10s', () => {
+  assert.equal(syncGap(NOW - 7000, NOW), 10000); // 邊界：恰好 7s 即視為停止
+  assert.equal(syncGap(NOW - 20000, NOW), 10000);
+});
+
+test('從未寫入過（lastWriteAt 0/undefined）→ 停止 → 10s', () => {
+  assert.equal(syncGap(0, NOW), 10000);
+  assert.equal(syncGap(undefined, NOW), 10000);
+});
+
+test('syncGap：opts 可覆寫門檻與兩段 gap（便於測試/調參）', () => {
+  assert.equal(syncGap(NOW - 3000, NOW, { hb: 2000, watching: 99, idle: 11 }), 11); // 3s ≥ 2s 門檻 → idle
+  assert.equal(syncGap(NOW - 1000, NOW, { hb: 2000, watching: 99, idle: 11 }), 99); // 1s < 2s 門檻 → watching
 });

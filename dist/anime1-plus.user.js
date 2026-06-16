@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime1.me Plus
 // @namespace    https://github.com/bakabaka0613/anime1-plus
-// @version      0.6.74
+// @version      0.6.75
 // @description  Anime1.me 增強：自動封面圖、觀看記錄、續播、自動下一集、網頁全螢幕、快捷鍵
 // @author       bakabaka0613
 // @license      MIT
@@ -604,6 +604,7 @@
   var RECHECK_LEASE_KEY = "a1p:recheck_lease";
   var COVER_EVT_KEY = "a1p:cover_evt";
   var RECHECK_HINT_KEY = "a1p:recheck_hint";
+  var LAST_WRITE_KEY = "a1p:last_write";
   var DEFAULT_SETTINGS = {
     autoNext: true,
     // 看完自動下一集
@@ -720,6 +721,14 @@
     root.watch[catId][ep] = rec;
     if (root.meta[catId] && root.meta[catId].deletedAt) delete root.meta[catId].deletedAt;
     saveRoot(root);
+    markLocalWrite();
+  }
+  function markLocalWrite() {
+    GM_setValue(LAST_WRITE_KEY, Date.now());
+  }
+  function getLastWriteAt() {
+    const v = GM_getValue(LAST_WRITE_KEY, 0);
+    return typeof v === "number" ? v : Number(v) || 0;
   }
   function setMeta(catId, data) {
     const root = loadRoot();
@@ -3219,8 +3228,16 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
   var GIST_FILENAME = "anime1-plus-sync.json";
   var GIST_DESC = "anime1-plus 追番進度同步（請勿手動編輯）";
   var PUSH_DEBOUNCE = 4e3;
-  var SYNC_MIN_GAP = 5e3;
-  function inSyncCooldown(lastAttemptAt, now, force = false, gap = SYNC_MIN_GAP) {
+  var GAP_IDLE = 1e4;
+  var GAP_WATCHING = 3e4;
+  var WATCH_HEARTBEAT = 7e3;
+  function syncGap(lastWriteAt, now, { idle = GAP_IDLE, watching = GAP_WATCHING, hb = WATCH_HEARTBEAT } = {}) {
+    return now - (lastWriteAt || 0) < hb ? watching : idle;
+  }
+  function currentGap(now = Date.now()) {
+    return syncGap(getLastWriteAt(), now);
+  }
+  function inSyncCooldown(lastAttemptAt, now, force = false, gap = GAP_IDLE) {
     if (force) return false;
     return now - (lastAttemptAt || 0) < gap;
   }
@@ -3324,6 +3341,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
   }
   var syncing = false;
   var pushTimer = null;
+  var heartbeatTimer = null;
   var lastSubsetSig = null;
   function subsetSig() {
     return JSON.stringify(getSyncSubset());
@@ -3340,7 +3358,7 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
       }
       return { ok: false, reason: "rate-limited" };
     }
-    if (inSyncCooldown(cfg.lastAttemptAt, now, force)) return { ok: false, reason: "cooldown" };
+    if (inSyncCooldown(cfg.lastAttemptAt, now, force, currentGap(now))) return { ok: false, reason: "cooldown" };
     syncing = true;
     setSyncConfig({ lastAttemptAt: now });
     try {
@@ -3362,18 +3380,14 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
       syncing = false;
     }
   }
-  function schedulePush() {
-    if (syncing) return;
+  function armPush() {
     const cfg = getSyncConfig();
     if (!cfg.enabled || !cfg.token || !cfg.gistId) return;
-    const sig = subsetSig();
-    if (sig === lastSubsetSig) return;
-    lastSubsetSig = sig;
     if (pushTimer) clearTimeout(pushTimer);
     const now = Date.now();
     let delay = PUSH_DEBOUNCE;
     if (cfg.rateLimitUntil && cfg.rateLimitUntil > now) delay = Math.max(delay, cfg.rateLimitUntil - now + 1e3);
-    const gapLeft = SYNC_MIN_GAP - (now - (cfg.lastAttemptAt || 0));
+    const gapLeft = currentGap(now) - (now - (cfg.lastAttemptAt || 0));
     if (gapLeft > 0) delay = Math.max(delay, gapLeft + 250);
     pushTimer = setTimeout(async () => {
       pushTimer = null;
@@ -3383,6 +3397,23 @@ body.a1p-webfull-lock .a1p-panel{display:none!important}
         schedulePush();
       }
     }, delay);
+  }
+  function armHeartbeat() {
+    if (heartbeatTimer) clearTimeout(heartbeatTimer);
+    heartbeatTimer = setTimeout(() => {
+      heartbeatTimer = null;
+      if (pushTimer) armPush();
+    }, WATCH_HEARTBEAT);
+  }
+  function schedulePush() {
+    if (syncing) return;
+    const cfg = getSyncConfig();
+    if (!cfg.enabled || !cfg.token || !cfg.gistId) return;
+    const sig = subsetSig();
+    if (sig === lastSubsetSig) return;
+    lastSubsetSig = sig;
+    armHeartbeat();
+    armPush();
   }
   function initSync() {
     lastSubsetSig = subsetSig();

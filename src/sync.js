@@ -1,16 +1,29 @@
 // 多端追番進度同步：用一個私有 GitHub Gist 當存放點，透過 GM_xmlhttpRequest 讀寫 api.github.com
 // （特權環境，繞過 HTTPS 頁面對 LAN/跨域的 mixed-content/CORS 限制）。只同步 watch + meta。
 /* global GM_xmlhttpRequest */
-import { getSyncConfig, setSyncConfig, getSyncSubset, applySyncedData, onDataChange } from './store.js';
+import { getSyncConfig, setSyncConfig, getSyncSubset, applySyncedData, onDataChange, getLastWriteAt } from './store.js';
 import { toast } from './ui.js';
 
 const GIST_FILENAME = 'anime1-plus-sync.json';
 const GIST_DESC = 'anime1-plus 追番進度同步（請勿手動編輯）';
 const PUSH_DEBOUNCE = 4000; // 連續觀看寫入合併成一次上傳
-const SYNC_MIN_GAP = 5000; // 全局最小同步間隔（跨分頁，經 config.lastAttemptAt 持久化）
+// 全局最小同步間隔（跨分頁，經 config.lastAttemptAt 持久化），依「是否正在看片」動態調整：
+const GAP_IDLE = 10000; // 沒在看片（或停止後）：10s
+const GAP_WATCHING = 30000; // 正在看片：30s（看片時本地每 ~5s 寫一次進度，拉長 cd 才不會每 5s 就打一次 GitHub）
+const WATCH_HEARTBEAT = 7000; // 心跳門檻：now - 最後本地寫入 < 此值 ⇒ 判定正在看片（本地 5s 寫一次，留 2s 餘裕）
+
+// 依心跳判定當前該用的全局最小間隔（純函式，便於測試）。
+export function syncGap(lastWriteAt, now, { idle = GAP_IDLE, watching = GAP_WATCHING, hb = WATCH_HEARTBEAT } = {}) {
+  return now - (lastWriteAt || 0) < hb ? watching : idle;
+}
+
+// 讀目前該用的 gap（看片中 30s / 否則 10s）。
+function currentGap(now = Date.now()) {
+  return syncGap(getLastWriteAt(), now);
+}
 
 // 是否落在全局最小間隔冷卻內（純函式，便於測試）。force（手動/設定）一律放行。
-export function inSyncCooldown(lastAttemptAt, now, force = false, gap = SYNC_MIN_GAP) {
+export function inSyncCooldown(lastAttemptAt, now, force = false, gap = GAP_IDLE) {
   if (force) return false;
   return now - (lastAttemptAt || 0) < gap;
 }
@@ -139,6 +152,7 @@ export async function pushGist(token, gistId, subset) {
 // ---- 編排 ----
 let syncing = false;
 let pushTimer = null;
+let heartbeatTimer = null; // 心跳到期計時器（每分頁記憶體）：看片中被每次寫入持續重置；停止後 fire 一次 → 縮短最終 flush
 let lastSubsetSig = null; // 最近一次「已知/已推送」的 watch+meta 簽章，用來略過封面/設定等無關寫入
 
 // 目前要同步子集（watch+meta）的簽章。與 syncNow 內的 localStr 同格式，dedup 才會一致。
@@ -161,7 +175,8 @@ export async function syncNow({ silent = false, force = false } = {}) {
     return { ok: false, reason: 'rate-limited' };
   }
   // 全局最小間隔（跨分頁，經 config.lastAttemptAt 持久化）：擋多分頁同時載入 / 快速重整各自 pull。
-  if (inSyncCooldown(cfg.lastAttemptAt, now, force)) return { ok: false, reason: 'cooldown' };
+  // gap 依心跳動態調整（看片中 30s / 否則 10s）。
+  if (inSyncCooldown(cfg.lastAttemptAt, now, force, currentGap(now))) return { ok: false, reason: 'cooldown' };
   syncing = true;
   setSyncConfig({ lastAttemptAt: now }); // 立即占位 → 其他分頁/重排看得到（setSyncConfig 不經 saveRoot，無回授）
   try {
@@ -184,21 +199,16 @@ export async function syncNow({ silent = false, force = false } = {}) {
   }
 }
 
-// 本機資料變動後，debounce 觸發一次同步上傳。
-// 只有 watch/meta（同步子集）真的變了才排程 → 封面快取（setCover）、設定等無關寫入不再白跑一個 pull。
-export function schedulePush() {
-  if (syncing) return; // 同步自身寫入觸發的，不重排，避免回授迴圈
+// 用「當前動態 gap」重排 push 計時器（清舊的 → 算 delay → setTimeout）。
+// delay 取「debounce、速率限制冷卻、全局最小間隔」三者最久者 → 排到解除後一次 push，期間不狂重試。
+function armPush() {
   const cfg = getSyncConfig();
   if (!cfg.enabled || !cfg.token || !cfg.gistId) return;
-  const sig = subsetSig();
-  if (sig === lastSubsetSig) return; // watch/meta 沒變 → 不排程
-  lastSubsetSig = sig;
   if (pushTimer) clearTimeout(pushTimer);
-  // delay 取「debounce、速率限制冷卻、全局最小間隔」三者最久者 → 排到解除後一次 push，期間不狂重試。
   const now = Date.now();
   let delay = PUSH_DEBOUNCE;
   if (cfg.rateLimitUntil && cfg.rateLimitUntil > now) delay = Math.max(delay, cfg.rateLimitUntil - now + 1000);
-  const gapLeft = SYNC_MIN_GAP - (now - (cfg.lastAttemptAt || 0));
+  const gapLeft = currentGap(now) - (now - (cfg.lastAttemptAt || 0));
   if (gapLeft > 0) delay = Math.max(delay, gapLeft + 250);
   pushTimer = setTimeout(async () => {
     pushTimer = null;
@@ -209,6 +219,30 @@ export function schedulePush() {
       schedulePush();
     }
   }, delay);
+}
+
+// 心跳到期計時器：每次寫入（重）武裝。看片中每 ~5s 一次寫入會持續重置它（< WATCH_HEARTBEAT）→ 不觸發；
+// 只有最後一次寫入（暫停/停止）後超過門檻無新寫入才 fire 一次：此刻 currentGap 已回 GAP_IDLE，
+// 若仍有 pending 的 pushTimer（尚未 flush 的最終位置）→ 用較短的 idle gap 重排 → 暫停後 ~門檻~idle 內上雲。
+function armHeartbeat() {
+  if (heartbeatTimer) clearTimeout(heartbeatTimer);
+  heartbeatTimer = setTimeout(() => {
+    heartbeatTimer = null;
+    if (pushTimer) armPush(); // 仍有未送出的變更 → 在 idle gap 下提前 flush（pushTimer 為 null＝已送/送出中，略過不重複）
+  }, WATCH_HEARTBEAT);
+}
+
+// 本機資料變動後，debounce 觸發一次同步上傳。
+// 只有 watch/meta（同步子集）真的變了才排程 → 封面快取（setCover）、設定等無關寫入不再白跑一個 pull。
+export function schedulePush() {
+  if (syncing) return; // 同步自身寫入觸發的，不重排，避免回授迴圈
+  const cfg = getSyncConfig();
+  if (!cfg.enabled || !cfg.token || !cfg.gistId) return;
+  const sig = subsetSig();
+  if (sig === lastSubsetSig) return; // watch/meta 沒變 → 不排程
+  lastSubsetSig = sig;
+  armHeartbeat(); // 重置心跳到期計時器（停止看片後縮短最終 flush）
+  armPush();
 }
 
 // 啟動：建立 watch/meta 基準簽章 → 訂閱資料變動；已設定則先拉一次（受全局最小間隔節流）。
